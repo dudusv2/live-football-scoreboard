@@ -8,6 +8,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 class ScoreboardTest {
 
@@ -149,5 +150,91 @@ class ScoreboardTest {
                     .isInstanceOf(MatchNotFoundException.class)
                     .hasMessage("No match in progress between Spain and Brazil");
         }
+    }
+
+    @Nested
+    class GetSummary {
+
+        @Test
+        void isEmptyWhenNoMatchIsInProgress() {
+            assertThat(scoreboard.getSummary()).isEmpty();
+        }
+
+        @Test
+        void ordersMatchesFromExampleScenario() {
+            startWithScore("Mexico", "Canada", 0, 5);
+            startWithScore("Spain", "Brazil", 10, 2);
+            startWithScore("Germany", "France", 2, 2);
+            startWithScore("Uruguay", "Italy", 6, 6);
+            startWithScore("Argentina", "Australia", 3, 1);
+
+            assertThat(scoreboard.getSummary())
+                    .extracting(Match::toString)
+                    .containsExactly(
+                            "Uruguay 6 - Italy 6",
+                            "Spain 10 - Brazil 2",
+                            "Mexico 0 - Canada 5",
+                            "Argentina 3 - Australia 1",
+                            "Germany 2 - France 2");
+        }
+
+        @Test
+        void ordersTiesByStartTimeNotByLastScoreUpdate() {
+            scoreboard.startMatch("Mexico", "Canada");
+            scoreboard.startMatch("Spain", "Brazil");
+            scoreboard.updateScore("Spain", "Brazil", 1, 0);
+            scoreboard.updateScore("Mexico", "Canada", 0, 1);
+
+            assertThat(scoreboard.getSummary())
+                    .extracting(Match::homeTeam)
+                    .containsExactly("Spain", "Mexico");
+        }
+
+        @Test
+        void keepsStartOrderWhenScoreIsCorrectedBackToTie() {
+            scoreboard.startMatch("Mexico", "Canada");
+            scoreboard.startMatch("Spain", "Brazil");
+            scoreboard.updateScore("Mexico", "Canada", 1, 0);
+            scoreboard.updateScore("Mexico", "Canada", 0, 0);
+
+            assertThat(scoreboard.getSummary())
+                    .extracting(Match::homeTeam)
+                    .containsExactly("Spain", "Mexico");
+        }
+
+        @Test
+        void excludesFinishedMatches() {
+            startWithScore("Mexico", "Canada", 0, 5);
+            startWithScore("Spain", "Brazil", 10, 2);
+            scoreboard.finishMatch("Spain", "Brazil");
+
+            assertThat(scoreboard.getSummary())
+                    .extracting(Match::homeTeam, Match::awayTeam)
+                    .containsExactly(tuple("Mexico", "Canada"));
+        }
+
+        @Test
+        void returnsSnapshotThatIsNotAffectedByLaterUpdates() {
+            scoreboard.startMatch("Mexico", "Canada");
+            var summary = scoreboard.getSummary();
+
+            scoreboard.updateScore("Mexico", "Canada", 1, 0);
+            scoreboard.startMatch("Spain", "Brazil");
+
+            assertThat(summary).containsExactly(new Match("Mexico", "Canada", 0, 0));
+        }
+
+        @Test
+        void returnsUnmodifiableList() {
+            scoreboard.startMatch("Mexico", "Canada");
+
+            assertThatThrownBy(() -> scoreboard.getSummary().clear())
+                    .isInstanceOf(UnsupportedOperationException.class);
+        }
+    }
+
+    private void startWithScore(String homeTeam, String awayTeam, int homeScore, int awayScore) {
+        scoreboard.startMatch(homeTeam, awayTeam);
+        scoreboard.updateScore(homeTeam, awayTeam, homeScore, awayScore);
     }
 }

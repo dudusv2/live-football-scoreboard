@@ -1,6 +1,8 @@
 package com.sportradar.scoreboard;
 
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -12,6 +14,10 @@ import java.util.Map;
  * <p>All public methods are thread-safe.
  */
 public final class Scoreboard {
+
+    private static final Comparator<LiveMatch> SUMMARY_ORDER =
+            Comparator.comparingInt((LiveMatch liveMatch) -> liveMatch.match().totalScore()).reversed()
+                    .thenComparing(Comparator.comparingLong(LiveMatch::startOrder).reversed());
 
     private final Map<MatchKey, LiveMatch> matchesInProgress = new HashMap<>();
     private long nextStartOrder;
@@ -65,6 +71,19 @@ public final class Scoreboard {
         Match finished = findInProgress(key).match();
         matchesInProgress.remove(key);
         return finished;
+    }
+
+    /**
+     * Returns the matches in progress ordered by total score, highest first. Matches with the same total
+     * score are ordered by start time, most recently started first.
+     *
+     * @return an immutable snapshot of the matches in progress
+     */
+    public synchronized List<Match> getSummary() {
+        return matchesInProgress.values().stream()
+                .sorted(SUMMARY_ORDER)
+                .map(LiveMatch::match)
+                .toList();
     }
 
     private LiveMatch findInProgress(MatchKey key) {
