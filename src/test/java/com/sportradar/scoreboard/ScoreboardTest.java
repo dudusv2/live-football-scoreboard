@@ -233,6 +233,50 @@ class ScoreboardTest {
         }
     }
 
+    @Nested
+    class FindMatchByTeam {
+
+        @Test
+        void findsMatchByHomeTeam() {
+            startWithScore("Spain", "Brazil", 10, 2);
+
+            assertThat(scoreboard.findMatchByTeam("Spain"))
+                    .contains(new Match("Spain", "Brazil", 10, 2));
+        }
+
+        @Test
+        void findsMatchByAwayTeam() {
+            scoreboard.startMatch("Mexico", "Canada");
+            startWithScore("Spain", "Brazil", 10, 2);
+
+            assertThat(scoreboard.findMatchByTeam(" Brazil "))
+                    .contains(new Match("Spain", "Brazil", 10, 2));
+        }
+
+        @Test
+        void returnsEmptyWhenTeamIsNotPlaying() {
+            scoreboard.startMatch("Mexico", "Canada");
+
+            assertThat(scoreboard.findMatchByTeam("Spain")).isEmpty();
+        }
+
+        @Test
+        void returnsEmptyAfterTeamsMatchFinished() {
+            scoreboard.startMatch("Mexico", "Canada");
+            scoreboard.finishMatch("Mexico", "Canada");
+
+            assertThat(scoreboard.findMatchByTeam("Mexico")).isEmpty();
+        }
+
+        @ParameterizedTest
+        @NullAndEmptySource
+        @ValueSource(strings = {" "})
+        void rejectsBlankTeamName(String blank) {
+            assertThatThrownBy(() -> scoreboard.findMatchByTeam(blank))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
     private void startWithScore(String homeTeam, String awayTeam, int homeScore, int awayScore) {
         scoreboard.startMatch(homeTeam, awayTeam);
         scoreboard.updateScore(homeTeam, awayTeam, homeScore, awayScore);

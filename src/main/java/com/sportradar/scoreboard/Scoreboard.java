@@ -4,6 +4,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * In-memory scoreboard of football matches in progress.
@@ -86,6 +87,20 @@ public final class Scoreboard {
                 .toList();
     }
 
+    /**
+     * Finds the match in progress that the given team is playing, either at home or away.
+     *
+     * @return the match, or an empty {@code Optional} if the team is not playing right now
+     * @throws IllegalArgumentException if the team name is blank
+     */
+    public synchronized Optional<Match> findMatchByTeam(String team) {
+        String name = MatchKey.normalize(team, "Team");
+        return matchesInProgress.entrySet().stream()
+                .filter(entry -> entry.getKey().involves(name))
+                .map(entry -> entry.getValue().match())
+                .findFirst();
+    }
+
     private LiveMatch findInProgress(MatchKey key) {
         LiveMatch liveMatch = matchesInProgress.get(key);
         if (liveMatch == null) {
@@ -95,8 +110,7 @@ public final class Scoreboard {
     }
 
     private void requireNotPlaying(String team) {
-        boolean playing = matchesInProgress.keySet().stream().anyMatch(key -> key.involves(team));
-        if (playing) {
+        if (findMatchByTeam(team).isPresent()) {
             throw new TeamAlreadyPlayingException(team);
         }
     }
@@ -125,7 +139,7 @@ public final class Scoreboard {
             return homeTeam.equals(team) || awayTeam.equals(team);
         }
 
-        private static String normalize(String team, String label) {
+        static String normalize(String team, String label) {
             if (team == null || team.isBlank()) {
                 throw new IllegalArgumentException(label + " name must not be blank");
             }
