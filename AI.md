@@ -1,68 +1,126 @@
 # AI usage
 
-## Summary
+## How I used AI
 
-The library was built with **GitHub Copilot CLI** (agent mode, model Claude Opus 5.5) in a terminal session.
-I used it to:
+I used GitHub Copilot CLI for requirements analysis, design alternatives, code and test generation, and
+documentation. The useful part was not just generating methods: it was exposing decisions that the
+exercise leaves open and checking how those decisions affect the API, state consistency, and tests.
 
-- read the task description and turn it into a plan
-- ask me about the decisions that needed my input (commit identity, choice of the extra feature)
-- write the code, tests and documentation, one commit per step
-- run `mvn verify` after every change
+The implementation was AI-assisted, not just the documentation. I remain responsible for the submitted
+solution and for explaining its behaviour and limitations. The sections below connect the AI discussion
+to the code rather than treating every suggestion as something that had to be implemented.
 
-The agent proposed the design decisions. Each one is written down in the README, so I can review it and
-explain why it was made.
+## Context and prompt history
 
-## Prompt history
+The context included the exercise specification, its expected summary ordering, and the requirement for
+a simple Maven library with exactly one additional operation in a separate commit. The current source,
+tests, and README were also inspected when preparing this document.
 
-Prompts from me, in order:
+This is a condensed prompt history, not a verbatim transcript. The initial implementation entries come
+from the project's recorded AI usage history.
 
-1. > Create new program /Users/jakubduda/IdeaProjects/sportRadar according to requirments in txt file there
+| Stage | Request or direction | Outcome |
+|---|---|---|
+| Initial implementation | Build the Java project from the supplied exercise specification. | AI-assisted implementation, tests, and documentation. |
+| Feature selection | Choose finding the active match involving a team as the additional operation. | `findMatchByTeam(String)` returns `Optional<Match>`. |
+| Build environment | Keep dependency resolution local when a company Maven repository was contacted. | Local dependency resolution was used during that session. |
+| Requirements analysis | Identify functional requirements, ambiguities, assumptions, edge cases, concurrency risks, and acceptance criteria before writing code. | Explicit consideration of duplicate fixtures, identity, score corrections, finished matches, ordering, and thread safety. |
+| Design exploration | Propose a package structure and responsibility diagram, compare alternatives, and wait for approval rather than implement. | An alternative ID-based design was discussed; it is not the architecture of the submitted code. |
+| Documentation | Base `AI.md` on the actual code and explain the reasoning behind AI-assisted work. | This document ties the discussion to the implementation and test suite. |
 
-   The file was the task description ("Live Football World Cup Scoreboard" coding exercise).
+## Design decisions reflected in the code
 
-2. The agent asked which git author to use and which extra feature to add. It suggested three options:
-   - find the match in progress by team
-   - a history of finished matches
-   - score change listeners
+### Match identity and duplicate fixtures
 
-   My answers: author `Jakub Duda <duduskuba@gmail.com>`, feature **find match by team**.
+`Scoreboard` stores active matches in a `HashMap<MatchKey, LiveMatch>`. `MatchKey` contains the home and
+away names, so their order matters. Names are stripped of surrounding whitespace and compared
+case-sensitively; canonical team naming is the caller's responsibility.
 
-3. When the agent tried to contact the company Maven repository to check for dependencies:
-   > For now make it local
+The implementation assumes that a team can participate in only one active match. `startMatch` checks
+both teams before inserting anything. This rejects duplicate fixtures and overlapping participation,
+including the same fixture with the teams reversed.
 
-   As a result, the build only uses libraries that were already in the local Maven cache (JUnit 5.12.2,
-   AssertJ 3.25.3).
+AI also proposed opaque match IDs and allowing duplicate fixtures. That is a valid alternative, but the
+current contract takes the simpler team-based approach. This is a documented assumption, not a rule
+stated by the exercise.
 
-## How the agent worked (artifacts that guided the implementation)
+### Score updates and lifecycle
 
-The plan the agent followed, which I agreed with:
+Scores are absolute replacements, not increments. Downward corrections are allowed; negative scores
+are not. `updateScore` constructs and validates a new immutable `Match` before replacing the stored
+entry, preserving its original start order.
 
-1. **Requirements analysis.** List the open questions in the task and decide on each one:
-   - How is a match identified? By the home and away names.
-   - Can a team play two matches at once? No.
-   - Are scores absolute or deltas? Absolute, and they may go down for corrections.
-   - What does "most recently started" mean? The order of `startMatch` calls, using a sequence number
-     instead of a timestamp.
-   - What happens to finished matches? They are removed, and `finishMatch` returns the final score.
-   - Is the scoreboard thread-safe? Yes, using `synchronized`.
-2. **Commit plan**, so a reviewer can follow the history:
-   1. Set up the Maven project
-   2. Start, update and finish
-   3. Summary ordering, with the example from the task as a test
-   4. Concurrency tests
-   5. Extra feature, in its own commit as the task requires
-   6. Documentation
-3. **Verification.**
-   - Run `mvn verify` after each step.
-   - Check the concurrency tests by temporarily removing `synchronized`. Without it the tests failed, which
-     shows they really check thread safety. The change was then reverted.
-   - Remove duplicated logic: after the extra feature was added, `startMatch` reuses `findMatchByTeam` for its
-     "team already playing" check.
+`finishMatch` returns the last snapshot and removes the entry. Updating or finishing an inactive fixture
+throws `MatchNotFoundException`. There is no retained history or separate finished state.
 
-## Checks covered by tests
+### Deterministic ordering
 
-- The example scenario from the task is a test (`ordersMatchesFromExampleScenario`) and produces the expected
-  order.
-- Ties are ordered by start order, not by the last update (`ordersTiesByStartTimeNotByLastScoreUpdate`).
-- The public API is small, immutable, and documented with Javadoc.
+`SUMMARY_ORDER` sorts by total score descending, then `LiveMatch.startOrder` descending. A sequence
+number avoids timestamp collisions and clock adjustments. Score updates retain that number, so they
+cannot make an older match appear newly started.
+
+`Match.totalScore()` promotes an operand to `long` before addition. Returning a `long` alone would not
+be enough if the addition had already overflowed as an `int`.
+
+### Thread safety and snapshots
+
+Every public `Scoreboard` operation is `synchronized` on the same instance. The lock covers the whole
+operation, not just individual map accesses. In particular, checking that neither team is playing and
+registering the match must happen atomically.
+
+A `ConcurrentHashMap` alone would not protect that invariant. The single lock also prevents a summary
+from mixing states across concurrent updates. Sorting happens while holding the lock: this favours a
+simple consistency model over maximum read throughput.
+
+Returned `Match` records are immutable. Updates replace them rather than mutate them, and
+`getSummary()` returns an unmodifiable list. A previously returned summary therefore remains a snapshot.
+
+### Keeping the library small
+
+The code uses one concrete `Scoreboard`, a public `Match` record, two domain exceptions, and private
+records for storage details. There is no repository layer, factory, or interface with only one
+implementation. Those abstractions were considered during design exploration but are not necessary
+for this in-memory library.
+
+The additional operation, `findMatchByTeam`, follows naturally from the one-active-match-per-team
+assumption. It adds no state or secondary index, and its lookup is reused by the start validation.
+Its separate commit is `99e7004` (`Add finding the match in progress by team`).
+
+## Tests and verification
+
+The tests make the important decisions executable:
+
+| Test area | Concrete checks in the suite |
+|---|---|
+| Required example | `ordersMatchesFromExampleScenario` asserts the exact supplied ordering. |
+| Tie-breaking | Updating an older match or correcting its score back to a tie preserves start order. |
+| Validation and lifecycle | Blank names, self-matches, duplicate starts, negative scores, swapped team order, and operations on missing matches. |
+| Snapshot ownership | Later updates do not change an earlier summary; callers cannot clear the returned list. |
+| Numeric safety | Totals beyond the `int` range are calculated and ranked correctly. |
+| Concurrency | Concurrent starts and updates across 200 matches, competing starts for one team, and competing finishes for one match. |
+
+The concurrency tests use a `CountDownLatch` to coordinate workers, inspect `Future` results so worker
+failures are not lost, and have a test timeout. They exercise contention without depending on sleeps.
+They are useful regression checks, not a formal proof of every possible thread interleaving.
+
+The project verification command is `mvn verify`. This documentation update is based on source and test
+inspection; it does not assert a fresh test run.
+
+## Limitations worth making explicit
+
+Team-based identity cannot distinguish an old fixture from a new fixture with the same home/away pair.
+A delayed update could therefore affect the new fixture. Synchronization does not solve that problem,
+nor does it detect out-of-order upstream score events. Match IDs and event versions would require a
+different contract.
+
+Team lookup and start validation scan active matches in O(n); summary generation is O(n log n).
+Updates and finishes use average O(1) map access. The single lock serializes readers and writers.
+These are deliberate simplicity trade-offs, not claims that the design suits an arbitrarily large feed.
+
+## Artifacts
+
+The exercise specification and its example provide the acceptance reference. The AI requirements
+analysis and responsibility diagram capture the explored alternatives; they are not additional product
+requirements. `README.md` documents the selected contract, while `Scoreboard.java`, `model/Match.java`,
+`ScoreboardTest.java`, `ScoreboardConcurrencyTest.java`, and `model/MatchTest.java` show how that contract
+is implemented and checked. Git history records the implementation steps and the separate feature commit.

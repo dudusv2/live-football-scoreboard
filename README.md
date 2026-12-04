@@ -4,7 +4,7 @@ A small Java library that keeps track of football matches in progress and shows 
 
 ## Requirements
 
-- Java 21
+- Java 21 (the build fails on older JDKs)
 - Maven 3.9+
 
 ```bash
@@ -35,7 +35,9 @@ Match result = scoreboard.finishMatch("Mexico", "Canada"); // Mexico 0 - Canada 
 | Summary of matches in progress | `List<Match> getSummary()` | – |
 | **Extra:** find a team's live match | `Optional<Match> findMatchByTeam(team)` | `IllegalArgumentException` |
 
-`Match` is an immutable record: `homeTeam`, `awayTeam`, `homeScore`, `awayScore`, `totalScore()`.
+`Match` is an immutable record: `homeTeam`, `awayTeam`, `homeScore`, `awayScore`, `totalScore()`. It validates
+its arguments (non-blank names, non-negative scores) and `totalScore()` returns a `long`, so large scores
+cannot overflow and break the ordering.
 
 ### Summary order
 
@@ -63,8 +65,9 @@ Match result = scoreboard.finishMatch("Mexico", "Canada"); // Mexico 0 - Canada 
 
 ## Reasoning and design
 
-- **One public class, `Scoreboard`,** with a small API. The task asks for a simple library, so I did not add an
-  interface or repository layer that has only one implementation. Extracting an interface later is a
+- **One entry point, `Scoreboard`,** with a small API, plus `model` (`Match`) and `exception` subpackages.
+  The task asks for a simple library, so I did not add an interface or repository layer that has only one
+  implementation. Extracting an interface later is a
   non-breaking change if a second implementation is needed.
 - **Immutable `Match` snapshots.** Callers never get access to internal state. `getSummary()` returns an
   unmodifiable copy that later updates do not change.
@@ -114,13 +117,13 @@ The feature is added in a separate commit: `Add finding the match in progress by
 ```
 src/main/java/com/sportradar/scoreboard/
   Scoreboard.java                   public API and in-memory state
-  Match.java                        immutable match snapshot
-  MatchNotFoundException.java
-  TeamAlreadyPlayingException.java
+  model/Match.java                  immutable, validated match snapshot
+  exception/MatchNotFoundException.java
+  exception/TeamAlreadyPlayingException.java
 src/test/java/com/sportradar/scoreboard/
   ScoreboardTest.java               behaviour per operation, including the example scenario
-  ScoreboardConcurrencyTest.java    concurrent starts and updates
-  MatchTest.java
+  ScoreboardConcurrencyTest.java    concurrent starts, updates and finishes
+  model/MatchTest.java              validation, total score, formatting
 ```
 
 ## Possible next steps

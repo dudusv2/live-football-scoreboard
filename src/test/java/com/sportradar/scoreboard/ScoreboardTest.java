@@ -1,5 +1,8 @@
 package com.sportradar.scoreboard;
 
+import com.sportradar.scoreboard.exception.MatchNotFoundException;
+import com.sportradar.scoreboard.exception.TeamAlreadyPlayingException;
+import com.sportradar.scoreboard.model.Match;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -211,6 +214,16 @@ class ScoreboardTest {
             assertThat(scoreboard.getSummary())
                     .extracting(Match::homeTeam, Match::awayTeam)
                     .containsExactly(tuple("Mexico", "Canada"));
+        }
+
+        @Test
+        void ordersCorrectlyWhenTotalsExceedIntRange() {
+            startWithScore("Mexico", "Canada", Integer.MAX_VALUE, 1);
+            startWithScore("Spain", "Brazil", 1, 0);
+
+            assertThat(scoreboard.getSummary())
+                    .extracting(Match::homeTeam)
+                    .containsExactly("Mexico", "Spain");
         }
 
         @Test

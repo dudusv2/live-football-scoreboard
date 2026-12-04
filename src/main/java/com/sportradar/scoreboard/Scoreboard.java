@@ -1,5 +1,9 @@
 package com.sportradar.scoreboard;
 
+import com.sportradar.scoreboard.exception.MatchNotFoundException;
+import com.sportradar.scoreboard.exception.TeamAlreadyPlayingException;
+import com.sportradar.scoreboard.model.Match;
+
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -17,7 +21,7 @@ import java.util.Optional;
 public final class Scoreboard {
 
     private static final Comparator<LiveMatch> SUMMARY_ORDER =
-            Comparator.comparingInt((LiveMatch liveMatch) -> liveMatch.match().totalScore()).reversed()
+            Comparator.comparingLong((LiveMatch liveMatch) -> liveMatch.match().totalScore()).reversed()
                     .thenComparing(Comparator.comparingLong(LiveMatch::startOrder).reversed());
 
     private final Map<MatchKey, LiveMatch> matchesInProgress = new HashMap<>();
@@ -50,12 +54,10 @@ public final class Scoreboard {
      * @throws MatchNotFoundException   if the match is not in progress
      */
     public synchronized Match updateScore(String homeTeam, String awayTeam, int homeScore, int awayScore) {
-        requireNonNegative(homeScore, "Home score");
-        requireNonNegative(awayScore, "Away score");
         MatchKey key = MatchKey.of(homeTeam, awayTeam);
+        Match updated = new Match(key.homeTeam(), key.awayTeam(), homeScore, awayScore);
         LiveMatch current = findInProgress(key);
 
-        Match updated = new Match(key.homeTeam(), key.awayTeam(), homeScore, awayScore);
         matchesInProgress.put(key, new LiveMatch(updated, current.startOrder()));
         return updated;
     }
@@ -112,12 +114,6 @@ public final class Scoreboard {
     private void requireNotPlaying(String team) {
         if (findMatchByTeam(team).isPresent()) {
             throw new TeamAlreadyPlayingException(team);
-        }
-    }
-
-    private static void requireNonNegative(int score, String label) {
-        if (score < 0) {
-            throw new IllegalArgumentException(label + " must not be negative, was " + score);
         }
     }
 

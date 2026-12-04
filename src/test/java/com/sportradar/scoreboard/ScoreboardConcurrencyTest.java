@@ -1,6 +1,9 @@
 package com.sportradar.scoreboard;
 
+import com.sportradar.scoreboard.exception.MatchNotFoundException;
+import com.sportradar.scoreboard.exception.TeamAlreadyPlayingException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -8,10 +11,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@Timeout(value = 30, unit = TimeUnit.SECONDS)
 class ScoreboardConcurrencyTest {
 
     private static final int MATCHES = 200;
@@ -76,5 +81,35 @@ class ScoreboardConcurrencyTest {
         }
 
         assertThat(scoreboard.getSummary()).hasSize(1);
+    }
+
+    @Test
+    void allowsOnlyOneOfConcurrentFinishesOfTheSameMatch() throws Exception {
+        scoreboard.startMatch("Mexico", "Canada");
+        CountDownLatch startSignal = new CountDownLatch(1);
+        List<Future<Boolean>> results = new ArrayList<>();
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(8)) {
+            IntStream.range(0, 50).forEach(i -> results.add(executor.submit(() -> {
+                startSignal.await();
+                try {
+                    scoreboard.finishMatch("Mexico", "Canada");
+                    return true;
+                } catch (MatchNotFoundException e) {
+                    return false;
+                }
+            })));
+            startSignal.countDown();
+
+            long finished = 0;
+            for (Future<Boolean> result : results) {
+                if (result.get()) {
+                    finished++;
+                }
+            }
+            assertThat(finished).isEqualTo(1);
+        }
+
+        assertThat(scoreboard.getSummary()).isEmpty();
     }
 }
