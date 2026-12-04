@@ -227,6 +227,19 @@ class ScoreboardTest {
         }
 
         @Test
+        void ordersMixedScoresAndTiesTogether() {
+            startWithScore("A1", "A2", 1, 1);
+            startWithScore("B1", "B2", 3, 0);
+            startWithScore("C1", "C2", 2, 0);
+            startWithScore("D1", "D2", 0, 3);
+            startWithScore("E1", "E2", 0, 0);
+
+            assertThat(scoreboard.getSummary())
+                    .extracting(Match::homeTeam)
+                    .containsExactly("D1", "B1", "C1", "A1", "E1");
+        }
+
+        @Test
         void returnsSnapshotThatIsNotAffectedByLaterUpdates() {
             scoreboard.startMatch("Mexico", "Canada");
             var summary = scoreboard.getSummary();
